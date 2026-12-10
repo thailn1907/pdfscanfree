@@ -481,7 +481,7 @@ textarea.txt:focus{border-color:var(--g500)}
           <button class="btn outline block" id="btnLogout"><i data-ic="logout"></i>Đăng xuất</button>
           <button class="btn danger-ghost block" id="btnWipe"><i data-ic="trash"></i>Xoá toàn bộ dữ liệu trên máy</button>
         </div>
-        <p class="muted center" style="margin-top:12px">PDF convert-Thailee · phiên bản 1.0</p>
+        <p class="muted center" style="margin-top:12px">PDF convert-Thailee · phiên bản 3.1</p>
       </div>
     </section>
   </main>
@@ -535,6 +535,7 @@ textarea.txt:focus{border-color:var(--g500)}
 /* ================= Cấu hình ================= */
 const LOGIN_USER = 'admin';
 const LOGIN_PASS = '1234';
+const APP_VERSION = '3.1';
 const STAMP_RATIO = 0.07;          // cỡ chữ dòng giờ/ngày ký = 7% bề rộng chữ ký
 const MAX_PAGE_PX = 2400;          // cạnh dài tối đa của ảnh trang
 const FILTERS = [
@@ -1472,23 +1473,78 @@ $('#docList').addEventListener('click', (e) => {
 /* ================= Trình xem / sửa PDF ================= */
 const V = { doc: null, bytes: null, pdf: null, pages: [], zoom: 1, cur: 0, sel: null, dirty: false, open: false };
 const ZOOMS = [0.75, 1, 1.5, 2, 3];
-function loadScript(src) {
+/* Thư viện PDF: ưu tiên bản kèm app (chạy offline); không tải được thì tự lấy bản dự phòng trên CDN.
+   integrity = mã kiểm tra, trình duyệt từ chối nếu file trên CDN bị thay đổi. */
+const PDFJS_CDN1 = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/legacy/build/';
+const PDFJS_CDN2 = 'https://unpkg.com/pdfjs-dist@3.11.174/legacy/build/';
+const LIBS = {
+  pdfjs: {
+    global: 'pdfjsLib',
+    integrity: 'sha384-OemFRmhjDZwhIKuUld0HJozkF2YErsgDaCL41trxGQZt4/WgnopJQqQl2DvDZ07Z',
+    srcs: [
+      { src: 'vendor/pdf.min.js', worker: 'vendor/pdf.worker.min.js' },
+      { src: PDFJS_CDN1 + 'pdf.min.js', worker: PDFJS_CDN1 + 'pdf.worker.min.js' },
+      { src: PDFJS_CDN2 + 'pdf.min.js', worker: PDFJS_CDN2 + 'pdf.worker.min.js' }
+    ]
+  },
+  pdflib: {
+    global: 'PDFLib',
+    integrity: 'sha384-weMABwrltA6jWR8DDe9Jp5blk+tZQh7ugpCsF3JwSA53WZM9/14PjS5LAJNHNjAI',
+    srcs: [
+      { src: 'vendor/pdf-lib.min.js' },
+      { src: 'https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js' },
+      { src: 'https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js' }
+    ]
+  }
+};
+function loadScript(src, integrity) {
   return new Promise((res, rej) => {
     const s = document.createElement('script');
-    s.src = src; s.onload = res; s.onerror = () => rej(new Error('Không tải được thư viện ' + src));
+    if (/^https:/.test(src)) { s.integrity = integrity; s.crossOrigin = 'anonymous'; }
+    s.src = src;
+    s.onload = () => res();
+    s.onerror = () => { s.remove(); rej(new Error('không tải được')); };
     document.head.appendChild(s);
   });
 }
-async function needPdfJs() {
-  if (!window.pdfjsLib) {
-    await loadScript('vendor/pdf.min.js');
-    window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';
+async function loadLib(name) {
+  const L = LIBS[name];
+  if (window[L.global]) return { lib: window[L.global], from: L.from };
+  const log = [];
+  for (const it of L.srcs) {
+    try {
+      await loadScript(it.src, L.integrity);
+      if (window[L.global]) { L.from = it; return { lib: window[L.global], from: it }; }
+      log.push(`${it.src}: tải được nhưng không chạy (trình duyệt quá cũ?)`);
+    } catch (e) { log.push(`${it.src}: ${e.message}`); }
   }
-  return window.pdfjsLib;
+  const err = new Error('Không tải được thư viện PDF');
+  err.libLog = log;
+  throw err;
 }
-async function needPdfLib() {
-  if (!window.PDFLib) await loadScript('vendor/pdf-lib.min.js');
-  return window.PDFLib;
+async function needPdfJs() {
+  const { lib, from } = await loadLib('pdfjs');
+  if (from && lib.GlobalWorkerOptions.workerSrc !== from.worker) lib.GlobalWorkerOptions.workerSrc = from.worker;
+  return lib;
+}
+async function needPdfLib() { return (await loadLib('pdflib')).lib; }
+/* Bảng chẩn đoán khi không tải được thư viện: chụp màn hình gửi lại để xử lý */
+async function showLibError(err) {
+  const rows = [];
+  for (const f of ['vendor/pdf.min.js', 'vendor/pdf.worker.min.js', 'vendor/pdf-lib.min.js']) {
+    try {
+      const r = await fetch(f + '?check=' + Date.now(), { cache: 'no-store' });
+      rows.push(`${f}: HTTP ${r.status} · ${r.headers.get('content-type') || '?'}`);
+    } catch (e) { rows.push(`${f}: lỗi mạng (${e.message})`); }
+  }
+  const sw = navigator.serviceWorker && navigator.serviceWorker.controller ? 'có' : 'không';
+  openSheet(`
+    <div class="row-between"><h3>Không tải được thư viện PDF</h3><button class="icon-btn" data-a="close" aria-label="Đóng">${ic('x')}</button></div>
+    <p class="muted" style="font-size:14px">Hãy chụp màn hình bảng này gửi người hỗ trợ. Thường do thiếu thư mục <b>vendor</b> khi upload lên Netlify, hoặc điện thoại mất mạng.</p>
+    <pre style="white-space:pre-wrap;word-break:break-all;font-size:12px;background:#f3f7f4;border-radius:12px;padding:12px;margin-top:12px">${esc([...(err.libLog || [err.message]), '', 'Kiểm tra file trên máy chủ:', ...rows, '', 'Địa chỉ: ' + location.href, 'Service worker: ' + sw, 'Trình duyệt: ' + navigator.userAgent, 'Phiên bản app: ' + APP_VERSION].join('\n'))}</pre>
+    <div class="sheet-acts"><button class="btn primary block" data-a="close">Đóng</button></div>`, (sh) => {
+    sh.onclick = (e) => { if (e.target.closest('[data-a="close"]')) closeSheet(); };
+  });
 }
 async function saveDocRecord(doc) {
   await db.pdfPut({ id: doc.id, name: doc.name, created: doc.created, pages: doc.pages, size: doc.size, data: await toStore(doc.blob) });
@@ -1553,6 +1609,7 @@ async function openViewer(doc) {
     return true;
   } catch (e) {
     console.error(e);
+    if (e && e.libLog) { busy(false); showLibError(e); return false; }
     toast(e && e.name === 'PasswordException' ? 'File PDF có mật khẩu – app chưa mở được loại file này' : 'Không mở được file PDF: ' + (e.message || e), 4500);
     return false;
   } finally { busy(false); }
@@ -1806,6 +1863,7 @@ async function vSave() {
     openDocSheet(doc, true, 'Đã lưu PDF đã ký / chỉnh sửa');
   } catch (e) {
     console.error(e); busy(false);
+    if (e && e.libLog) { showLibError(e); return; }
     toast('Lưu PDF thất bại: ' + (e.message || e), 4500);
   }
 }

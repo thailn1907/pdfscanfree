@@ -1,5 +1,5 @@
 /* Service worker – PDF convert-Thailee: cho app chạy offline sau lần mở đầu tiên */
-const CACHE = 'thailee-pdf-v3';
+const CACHE = 'thailee-pdf-v3-1';
 const ASSETS = [
   './',
   './index.html',
@@ -14,7 +14,12 @@ const ASSETS = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  // Lưu từng file riêng: một file lỗi không làm hỏng cả bản cài
+  e.waitUntil(
+    caches.open(CACHE)
+      .then((c) => Promise.all(ASSETS.map((u) => c.add(new Request(u, { cache: 'reload' })).catch(() => {}))))
+      .then(() => self.skipWaiting())
+  );
 });
 
 self.addEventListener('activate', (e) => {
