@@ -1,5 +1,5 @@
 /* Service worker – PDF convert-Thailee: cho app chạy offline sau lần mở đầu tiên */
-const CACHE = 'thailee-pdf-v1';
+const CACHE = 'thailee-pdf-v3';
 const ASSETS = [
   './',
   './index.html',
@@ -7,7 +7,10 @@ const ASSETS = [
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/apple-touch-icon.png',
-  './icons/favicon.png'
+  './icons/favicon.png',
+  './vendor/pdf.min.js',
+  './vendor/pdf.worker.min.js',
+  './vendor/pdf-lib.min.js'
 ];
 
 self.addEventListener('install', (e) => {
