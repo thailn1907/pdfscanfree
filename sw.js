@@ -1,5 +1,5 @@
 /* Service worker – PDF convert-Thailee: cho app chạy offline sau lần mở đầu tiên */
-const CACHE = 'thailee-pdf-v3-1';
+const CACHE = 'thailee-pdf-v3-2';
 const ASSETS = [
   './',
   './index.html',
